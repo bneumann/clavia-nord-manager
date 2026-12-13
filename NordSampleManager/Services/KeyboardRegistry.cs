@@ -1,8 +1,9 @@
 namespace NordSampleManager.Services;
 
 /// <summary>
-/// Maps USB product IDs to nordkeyboards.com API keyboard codes.
-/// Extend this table when adding support for other Nord keyboards.
+/// Maps USB product IDs to nordkeyboards.com API keyboard codes. The codes are used for
+/// compatibility checks (see <see cref="CompatibleProducts.IsCompatible"/>), not for building
+/// download URLs. Extend this table when adding support for other Nord keyboards.
 /// </summary>
 public static class KeyboardRegistry
 {

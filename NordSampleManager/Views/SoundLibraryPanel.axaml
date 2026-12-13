@@ -129,8 +129,13 @@
                    TextWrapping="Wrap" MaxLines="2"
                    IsVisible="{Binding StatusMessage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
 
+        <!-- No device (or connecting): explain that saving still works -->
+        <TextBlock Text="{Binding DeviceHint}"
+                   FontSize="10" Opacity="0.5" TextWrapping="Wrap"
+                   IsVisible="{Binding DeviceHint, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+
         <!-- No selection placeholder -->
-        <TextBlock Text="Select a sound above to install it"
+        <TextBlock Text="Select a sound above to save or install it"
                    FontSize="11" Opacity="0.45" HorizontalAlignment="Center"
                    Margin="0,4"
                    IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNull}}"/>
@@ -138,14 +143,46 @@
         <!-- Action buttons (visible when item is selected) -->
         <StackPanel Spacing="6"
                     IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
+
+          <!-- Piano: download quality choice (XL/L/M/S) -->
+          <StackPanel Spacing="4" IsVisible="{Binding IsPianoSelected}">
+            <TextBlock Text="Download quality" FontSize="11" Opacity="0.7"/>
+            <ComboBox ItemsSource="{Binding DownloadOptions}"
+                      SelectedItem="{Binding SelectedDownloadOption}"
+                      HorizontalAlignment="Stretch"
+                      PlaceholderText="Loading quality options…">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="svc:PianoDownloadOption">
+                  <TextBlock>
+                    <Run Text="{Binding Size}"/>
+                    <Run Text=" — "/>
+                    <Run Text="{Binding FileSize}"/>
+                    <Run Text=" (v"/>
+                    <Run Text="{Binding VersionName}"/>
+                    <Run Text=")"/>
+                  </TextBlock>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+
+          <Button Content="💾  Save to Computer…"
+                  Click="OnSaveClick"
+                  IsEnabled="{Binding CanSave}"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  FontWeight="Medium"
+                  ToolTip.Tip="Download this sound to a file on your computer. No instrument needed"/>
           <Button Content="⬇  Transfer to Instrument"
                   Click="OnTransferClick"
+                  IsEnabled="{Binding CanInstall}"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
                   FontWeight="Medium"
                   ToolTip.Tip="Download this sound and install it into the next available empty slot"/>
           <Button Content="⇄  Substitute Selected Sound"
                   Click="OnSubstituteClick"
+                  IsEnabled="{Binding CanInstall}"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
                   ToolTip.Tip="Replace the sound currently selected in the main list with this one"/>

@@ -36,7 +36,6 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool   soundLibraryVisible;
 
     public SoundLibraryViewModel SoundLibrary { get; }
-    public ushort DeviceProductId => deviceService.ProductId;
 
     partial void OnIsBusyChanged(bool value) => UpdateStatus();
 
@@ -101,6 +100,19 @@ public partial class MainWindowViewModel : ObservableObject
             _ => "Unknown",
         };
         var connected = !IsBusy && deviceService.State == ConnectionState.Connected;
+
+        // The Sound Library panel can save to disk without a Nord. Pushed as final values so
+        // the panel does not need its own copy of the connection and busy logic.
+        SoundLibrary.CanSave    = !IsBusy;
+        SoundLibrary.CanInstall = connected;
+        SoundLibrary.DeviceHint = deviceService.State switch
+        {
+            ConnectionState.Disconnected or ConnectionState.Failed
+                => "No Nord connected. You can still save sounds to this computer.",
+            ConnectionState.Connecting => "Connecting to the Nord…",
+            _                          => null,
+        };
+
         CanConnect = !IsBusy && deviceService.State is ConnectionState.Disconnected or ConnectionState.Failed;
         CanReload  = connected;
         CanRename  = connected && SelectedCategory?.SelectedEntry?.Ref?.ItemType == SoundItemType.Program;
@@ -150,10 +162,110 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// "Save to Computer": downloads the selected online sound into a file that the user
+    /// picks. Works without an instrument connection. Pianos are saved as .npno, samples
+    /// as .nsmp — the same files the Nord Sound Manager stores.
+    /// </summary>
+    public async Task SaveSoundToComputerAsync(object? selectedItem, CancellationToken ct = default)
+    {
+        if (selectedItem is null) return;
+
+        var owner = GetMainWindow();
+        if (owner is null) return;
+        var topLevel = Avalonia.Controls.TopLevel.GetTopLevel(owner);
+        if (topLevel is null) return;
+
+        string downloadUrl;
+        string suggestedName;
+        string extension;
+        string typeLabel;
+
+        if (selectedItem is LibraryCatalogEntry pianoEntry && pianoEntry.LibraryType == "Piano")
+        {
+            var option = SoundLibrary.SelectedDownloadOption;
+            if (option is null)
+            {
+                var downloads = await FetchPianoDownloadsOrError(pianoEntry, ct);
+                if (downloads is null) return;
+                option = PianoDownloadOption.PickDefault(downloads.Options);
+            }
+            if (option is null)
+            {
+                StatusText = "No download options for this piano.";
+                return;
+            }
+
+            downloadUrl   = option.DownloadUrl;
+            suggestedName = $"{SafeFileName(pianoEntry.Title)} {option.Size.ToUpperInvariant()} v{option.VersionName}.npno";
+            extension     = "npno";
+            typeLabel     = "Nord Piano";
+        }
+        else if (selectedItem is SampleInstrument instrument)
+        {
+            // The template already contains the correct sound-version code. Replacing it with a
+            // keyboard code makes the site answer 400 (verified 2026-12-13).
+            downloadUrl   = instrument.DownloadUrlTemplate;
+            suggestedName = $"{SafeFileName(instrument.Title)} v{instrument.Version}.nsmp";
+            extension     = "nsmp";
+            typeLabel     = "Nord Sample";
+        }
+        else return;
+
+        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title             = "Save sound to computer",
+            SuggestedFileName = suggestedName,
+            DefaultExtension  = extension,
+            FileTypeChoices   =
+            [
+                new FilePickerFileType(typeLabel) { Patterns = [$"*.{extension}"] },
+            ],
+        });
+        if (file is null) return;
+
+        IsBusy = true;
+        var opened = false;
+        var progress = new Progress<(long received, long total)>(p =>
+            StatusText = p.total > 0
+                ? $"Downloading… {p.received / (1024.0 * 1024):F1} / {p.total / (1024.0 * 1024):F1} MB"
+                : $"Downloading… {p.received / (1024.0 * 1024):F1} MB");
+        try
+        {
+            StatusText = "Downloading…";
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                opened = true;
+                await libraryClient.DownloadFileToStreamAsync(downloadUrl, stream, progress, ct);
+            }
+            StatusText = $"Saved: {file.Name}";
+        }
+        catch (Exception ex)
+        {
+            // Do not keep a half-written file. Do not delete when the file was never opened
+            // (that could remove a file the user already had).
+            if (opened)
+                try { await file.DeleteAsync(); } catch { }
+            StatusText = $"Save failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Removes characters that a file name cannot contain.</summary>
+    private static string SafeFileName(string name)
+    {
+        var invalid = System.IO.Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+        return cleaned.Length == 0 ? "sound" : cleaned;
+    }
+
+    /// <summary>
     /// "Transfer to Instrument": installs the selected online sound into the next available
     /// empty slot. Fails early if there is not enough storage space.
     /// </summary>
-    public async Task TransferToInstrumentAsync(object? selectedItem, int keyboardCode, CancellationToken ct = default)
+    public async Task TransferToInstrumentAsync(object? selectedItem, CancellationToken ct = default)
     {
         if (deviceService.Client is null || selectedItem is null) return;
 
@@ -181,10 +293,12 @@ public partial class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            await RunInstallAsync(vm.BuildResult(vm.SelectedOption.DownloadUrl)!, isPiano: true, keyboardCode, ct);
+            await RunInstallAsync(vm.BuildResult(vm.SelectedOption.DownloadUrl)!, isPiano: true, ct);
         }
         else if (selectedItem is SampleInstrument instrument)
         {
+            if (!await IsSampleCompatibleAsync(instrument, ct)) return;
+
             // For samples: find first empty slot
             var allSlots = Enumerable.Range(0, 400).ToHashSet();
             var usedSlots = library.SampLibBanks.Where(e => e.Ref.HasValue).Select(e => e.Ref!.Value.Location).ToHashSet();
@@ -195,10 +309,10 @@ public partial class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            var url = NordLibraryClient.SubstituteKeyboardCode(instrument.DownloadUrlTemplate, keyboardCode);
+            var url = instrument.DownloadUrlTemplate;
             var categoryCode = Protocol.Records.SampCategoryExtensions.FromWebCategoryTitle(instrument.Category);
             var result = new InstallSlotResult(url, 0, emptySlot.Value, false, TruncateName(instrument.Title), categoryCode);
-            await RunInstallAsync(result, isPiano: false, keyboardCode, ct);
+            await RunInstallAsync(result, isPiano: false, ct);
         }
     }
 
@@ -206,7 +320,7 @@ public partial class MainWindowViewModel : ObservableObject
     /// "Substitute Selected Sound": replaces the device sound currently selected in the main
     /// panel with the chosen online sound. Fails early if not enough space.
     /// </summary>
-    public async Task SubstituteSelectedSoundAsync(object? selectedItem, int keyboardCode, CancellationToken ct = default)
+    public async Task SubstituteSelectedSoundAsync(object? selectedItem, CancellationToken ct = default)
     {
         if (deviceService.Client is null || selectedItem is null) return;
         var owner = GetMainWindow();
@@ -241,21 +355,39 @@ public partial class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            await RunInstallAsync(vm.BuildResult(vm.SelectedOption.DownloadUrl)!, isPiano: true, keyboardCode, ct);
+            await RunInstallAsync(vm.BuildResult(vm.SelectedOption.DownloadUrl)!, isPiano: true, ct);
         }
         else if (selectedItem is SampleInstrument instrument
                  && SelectedCategory?.Category == LibraryCategory.SampLib)
         {
+            if (!await IsSampleCompatibleAsync(instrument, ct)) return;
+
             var slot         = deviceEntry.Ref.Value.Location;
-            var url          = NordLibraryClient.SubstituteKeyboardCode(instrument.DownloadUrlTemplate, keyboardCode);
+            var url          = instrument.DownloadUrlTemplate;
             var categoryCode = Protocol.Records.SampCategoryExtensions.FromWebCategoryTitle(instrument.Category);
             var result = new InstallSlotResult(url, 0, slot, true, TruncateName(instrument.Title), categoryCode);
-            await RunInstallAsync(result, isPiano: false, keyboardCode, ct);
+            await RunInstallAsync(result, isPiano: false, ct);
         }
         else
         {
             StatusText = "Select a matching sound type on the device (Piano→Piano, Sample→Sample).";
         }
+    }
+
+    /// <summary>
+    /// Checks whether a sample is compatible with the connected keyboard. Returns true when the
+    /// sound can be installed. Unknown models and API failures do not block the install.
+    /// </summary>
+    private async Task<bool> IsSampleCompatibleAsync(SampleInstrument instrument, CancellationToken ct)
+    {
+        var code = KeyboardRegistry.TryGetApiCode(deviceService.ProductId);
+        if (code is null) return true;
+
+        var compat = await libraryClient.GetCompatibleProductsAsync(instrument.Id, ct);
+        if (compat is null || compat.IsCompatible(code.Value)) return true;
+
+        StatusText = $"'{instrument.Title}' is not compatible with your instrument, so it cannot be installed.";
+        return false;
     }
 
     private async Task<PianoDownloads?> FetchPianoDownloadsOrError(LibraryCatalogEntry entry, CancellationToken ct)
@@ -282,7 +414,7 @@ public partial class MainWindowViewModel : ObservableObject
 
     private static string TruncateName(string name) => name.Length > 16 ? name[..16] : name;
 
-    private async Task RunInstallAsync(InstallSlotResult result, bool isPiano, int keyboardCode, CancellationToken ct)
+    private async Task RunInstallAsync(InstallSlotResult result, bool isPiano, CancellationToken ct)
     {
         if (deviceService.Client is null) return;
         IsBusy = true;

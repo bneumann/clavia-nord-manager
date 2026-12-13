@@ -7,8 +7,9 @@ Base URL: `https://www.nordkeyboards.com`
 
 ## Keyboard codes
 
-Each keyboard model has a numeric API code used in download URLs. The USB product ID maps to
-this code via `KeyboardRegistry` in the app.
+Each keyboard model has a numeric API code. The USB product ID maps to this code via
+`KeyboardRegistry` in the app. Use the code for **compatibility checks only** — the sample
+download URLs no longer take a keyboard code (see the note in section 3).
 
 | Keyboard          | USB PID | API code |
 |-------------------|---------|----------|
@@ -37,7 +38,7 @@ GET /wt/api/main/v1/compatible_products/{productCode}/
     "legacy_products":  [{"label":"Nord Stage 3","value":54}, …]
   }
 ```
-`value` is the keyboard code used in download URLs.
+`value` is the keyboard code used for compatibility checks.
 
 ---
 
@@ -146,16 +147,25 @@ GET /wt/api/main/v1/sample_instruments_for_sample_library/{sample_library_id}/la
     ]
   }
 ```
-The `download_url` contains a default keyboard code (e.g. 8). Substitute the connected
-keyboard's API code before downloading.
+Use `download_url` exactly as returned. The number is a **sound-version** code, not a keyboard
+code. Do not replace it with a keyboard code.
+
+Verified live on 2026-12-13: `sample_instruments_by_sound_version/8/1174/` returns 200 and a
+valid CBIN `nsmp` file, while the same URL with 20, 48, 54, 60, 66 or 2282 returns
+`400 {"error":"Did not find any matching samples for product/sample-combination"}`. This was
+reproduced on several instruments, including ones whose `compatible_products` lists the code
+used in the test. The earlier note that the path takes a keyboard code is wrong.
 
 ### Individual sample instrument download
 
 ```
-GET /wt/api/main/v1/download/sample_instruments_by_sound_version/{keyboardCode}/{instrumentId}/
+GET /wt/api/main/v1/download/sample_instruments_by_sound_version/{soundVersion}/{instrumentId}/
 → application/octet-stream  (CBIN-formatted .nsmp file)
   Error 400: {"error":"Did not find any matching samples for product/sample-combination"}
-  when keyboard is not compatible with that instrument.
+  when the sound-version code is not accepted.
+
+`soundVersion` is the value in the catalog's `download_url` (currently 8). The file is the
+same for every compatible keyboard; filter by `compatible_products` yourself if needed.
 ```
 
 ### Entire category download (ZIP)
@@ -164,6 +174,7 @@ GET /wt/api/main/v1/download/sample_instruments_by_sound_version/{keyboardCode}/
 GET /wt/api/main/v1/download/sample_instruments/{keyboardCode}/library/{sample_library_id}/
 → ZIP archive of all instruments in the category for that keyboard
 ```
+This separate ZIP route still takes a keyboard code. It was not tested on 2026-12-13.
 
 ---
 

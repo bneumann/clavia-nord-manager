@@ -122,11 +122,25 @@ public sealed class NordLibraryClient(HttpClient http)
 
     /// <summary>
     /// Downloads a file from a relative path on nordkeyboards.com.
-    /// For sample instruments: substitute the keyboard code in the URL first via
-    /// <see cref="SubstituteKeyboardCode"/> before calling.
+    /// Sample and piano download URLs come from the site unchanged — do not rewrite them.
     /// </summary>
     public async Task<byte[]> DownloadFileAsync(
         string relativeUrl,
+        IProgress<(long received, long total)>? progress = null,
+        CancellationToken ct = default)
+    {
+        using var ms = new MemoryStream();
+        await DownloadFileToStreamAsync(relativeUrl, ms, progress, ct).ConfigureAwait(false);
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// Downloads a file from a relative path on nordkeyboards.com into <paramref name="destination"/>
+    /// while reporting progress. Throws on a non-success HTTP status.
+    /// </summary>
+    public async Task DownloadFileToStreamAsync(
+        string relativeUrl,
+        Stream destination,
         IProgress<(long received, long total)>? progress = null,
         CancellationToken ct = default)
     {
@@ -135,19 +149,18 @@ public sealed class NordLibraryClient(HttpClient http)
 
         var total = response.Content.Headers.ContentLength ?? -1L;
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        var ms = total > 0 ? new MemoryStream((int)Math.Min(total, int.MaxValue)) : new MemoryStream();
 
         var buffer = new byte[81_920];
         long received = 0;
         int read;
         while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
-            await ms.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             received += read;
             progress?.Report((received, total));
         }
 
-        return ms.ToArray();
+        await destination.FlushAsync(ct).ConfigureAwait(false);
     }
 
     // ----------------------------------------------------------------
@@ -227,16 +240,6 @@ public sealed class NordLibraryClient(HttpClient http)
         arr?.OfType<JsonNode>()
             .Select(k => new CompatibleKeyboard(k["label"]!.GetValue<string>(), k["value"]!.GetValue<int>()))
             .ToList() ?? [];
-
-    /// <summary>
-    /// Replaces the keyboard code in a sample download URL template.
-    /// The API returns URLs with a default code (e.g. "8"); substitute the connected keyboard's code.
-    /// Pattern: /download/sample_instruments_by_sound_version/{kbCode}/{id}/
-    /// </summary>
-    public static string SubstituteKeyboardCode(string urlTemplate, int keyboardCode) =>
-        Regex.Replace(urlTemplate,
-            @"(?<=sample_instruments_by_sound_version/)\d+(?=/)",
-            keyboardCode.ToString());
 
     /// <summary>Parses a file-size string like "208.54 MB" into bytes. Returns 0 on failure.</summary>
     public static long ParseFileSizeBytes(string fileSize)

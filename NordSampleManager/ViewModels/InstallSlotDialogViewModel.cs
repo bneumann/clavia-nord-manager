@@ -17,7 +17,6 @@ public sealed partial class InstallSlotDialogViewModel : ObservableObject
     // Piano category names in order (indices 0-5 match PianoLibraryId bank numbers)
     public static readonly string[] PianoCategories = ["Grand", "Upright", "Electric", "Clav/Hps", "Digital", "Layer"];
 
-    private readonly IReadOnlyList<PianoDownloadOption>? pianoOptions;
     private readonly IReadOnlyDictionary<(int cat, int slot), string> occupiedPiano;
     private readonly IReadOnlyDictionary<int, string> occupiedSample;
 
@@ -46,11 +45,10 @@ public sealed partial class InstallSlotDialogViewModel : ObservableObject
     {
         IsPiano = true;
         soundName = TruncateName(name);
-        this.pianoOptions = pianoOptions;
         this.occupiedPiano = occupiedPiano;
         this.occupiedSample = new Dictionary<int, string>();
         DownloadOptions = pianoOptions;
-        selectedOption = pianoOptions.FirstOrDefault(o => o.Size == "l") ?? pianoOptions.FirstOrDefault();
+        selectedOption = PianoDownloadOption.PickDefault(pianoOptions);
         UpdateOverwrite();
     }
 
@@ -60,7 +58,6 @@ public sealed partial class InstallSlotDialogViewModel : ObservableObject
     {
         IsPiano = false;
         soundName = TruncateName(name);
-        pianoOptions = null;
         this.occupiedPiano = new Dictionary<(int, int), string>();
         this.occupiedSample = occupiedSample;
         DownloadOptions = [];

@@ -14,7 +14,12 @@ public sealed record PianoDownloadOption(
     string Size,           // "xl" | "l" | "m" | "s"
     string FileSize,       // e.g. "208.54 MB"
     string DownloadUrl,    // relative path on nordkeyboards.com
-    string VersionName);   // e.g. "6.1"
+    string VersionName)    // e.g. "6.1"
+{
+    /// <summary>Default quality: L when present, otherwise the first option. Null when empty.</summary>
+    public static PianoDownloadOption? PickDefault(IEnumerable<PianoDownloadOption> options) =>
+        options.FirstOrDefault(o => o.Size == "l") ?? options.FirstOrDefault();
+}
 
 public sealed record PianoDownloads(
     IReadOnlyList<PianoDownloadOption> Options,
@@ -25,7 +30,7 @@ public sealed record SampleInstrument(
     string  Title,
     string  FileSize,
     string  Version,
-    string  DownloadUrlTemplate,   // contains placeholder keyboard code — caller substitutes
+    string  DownloadUrlTemplate,   // URL as returned by the site — use unchanged (see SOUNDLIBRARY.md)
     string? PreviewMp3Url,
     string  Category);             // parent category name
 
