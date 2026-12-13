@@ -88,7 +88,7 @@ dotnet run  --project NordSampleManager                         # launch the Ava
 
 The solution splits into three projects: `NordSampleManager.Protocol` (headless, USB transport + framing + `NordClient` façade), `NordSampleManager.Protocol.Tests` (xUnit), and `NordSampleManager` (Avalonia UI exe). USB access goes through `LibUsbNordDevice` which mirrors `nord_api.py`'s endpoint-scan and CMD_INIT handshake.
 
-Implemented features: browse Pianos, Programs, Sample Library, Songs, Synths; export / import / delete / swap / rename Programs; browse and install sounds from the nordkeyboards.com online library ("Transfer to Instrument" and "Substitute Selected Sound"). Piano install uses the flash-compaction loop (p2=0x22/0x23/0x26/0x27) and chunked 32 726-byte uploads.
+Implemented features: browse Pianos, Programs, Sample Library, Songs, Synths; export / import / delete / swap / rename Programs; browse and install sounds from the nordkeyboards.com online library ("Transfer to Instrument" and "Substitute Selected Sound"), or save them to a file on the computer ("Save to Computer" — works without an instrument; pianos as `.npno`, samples as `.nsmp`; it uses only nordkeyboards.com and a file picker, so no real or pretend USB device is needed). Piano install uses the flash-compaction loop (p2=0x22/0x23/0x26/0x27) and chunked 32 726-byte uploads.
 
 USB permissions: `99-nord.rules` at the repo root grants console users access to VID `0ffc`:PID `0026`. Install with `sudo cp 99-nord.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger`, then re-plug the device. Without it, `LibUsbDotNet` (and `pyusb`) fail with `LIBUSB_ERROR_ACCESS`.
 

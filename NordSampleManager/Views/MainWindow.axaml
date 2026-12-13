@@ -173,6 +173,7 @@
         <views:SoundLibraryPanel
             Margin="8"
             DataContext="{Binding SoundLibrary}"
+            SaveRequested="OnSaveRequested"
             TransferRequested="OnTransferRequested"
             SubstituteRequested="OnSubstituteRequested"/>
       </Border>

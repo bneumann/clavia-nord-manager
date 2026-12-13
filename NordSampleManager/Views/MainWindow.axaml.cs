@@ -63,19 +63,21 @@ public partial class MainWindow : Window
             ?.DataContext as BankEntry;
     }
 
+    private async void OnSaveRequested(object? sender, EventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        await vm.SaveSoundToComputerAsync(vm.SoundLibrary.SelectedItem);
+    }
+
     private async void OnTransferRequested(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
-        var kb = KeyboardRegistry.TryGetApiCode(vm.DeviceProductId);
-        if (kb is null) return;
-        await vm.TransferToInstrumentAsync(vm.SoundLibrary.SelectedItem, kb.Value);
+        await vm.TransferToInstrumentAsync(vm.SoundLibrary.SelectedItem);
     }
 
     private async void OnSubstituteRequested(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
-        var kb = KeyboardRegistry.TryGetApiCode(vm.DeviceProductId);
-        if (kb is null) return;
-        await vm.SubstituteSelectedSoundAsync(vm.SoundLibrary.SelectedItem, kb.Value);
+        await vm.SubstituteSelectedSoundAsync(vm.SoundLibrary.SelectedItem);
     }
 }
